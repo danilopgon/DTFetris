@@ -114,7 +114,8 @@ pub fn validate_packing_request(request: &PackingRequest) -> Result<(), Unplaced
         || !is_positive_integer_cm(request.sheet.width_cm)
         || !is_positive_integer_cm(request.sheet.height_cm)
         || request.designs.iter().any(|design| {
-            !is_positive_integer_cm(design.width_cm) || !is_positive_integer_cm(design.height_cm)
+            !super::design::is_design_cm(design.width_cm)
+                || !super::design::is_design_cm(design.height_cm)
         })
     {
         return Err(UnplacedReasonCode::InvalidDimensions);
@@ -734,11 +735,28 @@ mod tests {
     }
 
     #[test]
+    fn decimal_maxima_keep_related_designs_at_the_requested_scale() {
+        let mut d = design("emblema", 2.80, 4.59, 2, false);
+        d.visible_bounds.width_px = 280.0;
+        d.visible_bounds.height_px = 459.0;
+        d.visible_bounds.source_width_px = 280.0;
+        d.visible_bounds.source_height_px = 459.0;
+        d.original_aspect_ratio = 280.0 / 459.0;
+        let packed = pack(&request(10.0, 10.0, vec![d])).unwrap();
+        assert!(packed.unplaced_items.is_empty());
+        assert_eq!(packed.sheets.len(), 1);
+        assert_eq!(packed.sheets[0].placements.len(), 2);
+        for p in &packed.sheets[0].placements {
+            assert_eq!((p.width_cm, p.height_cm), (2.80, 4.59));
+        }
+    }
+
+    #[test]
     fn rejects_nonfinite_fractional_and_unsafe_dimensions() {
         for value in [
             0.0,
             -1.0,
-            1.5,
+            1.501,
             f64::NAN,
             f64::INFINITY,
             f64::NEG_INFINITY,

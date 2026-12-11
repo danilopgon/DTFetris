@@ -5,6 +5,7 @@ import {
   getFittedVisibleSizeCm,
   getVisiblePackingFootprintCm,
   isPositiveIntegerCm,
+  isDesignCm,
   validateEditableDesignInput,
   validatePackingRequest,
   type DesignInput,
@@ -40,6 +41,18 @@ const baseDesign: DesignInput = {
 }
 
 describe('centimeter domain validation', () => {
+  it('accepts design hundredths without confusing them with sheet or quantity integers', () => {
+    for (const value of [0.01, 2.8, 4.59, 10.5, 58, 4294967294.99, 4294967295]) {
+      expect(isDesignCm(value)).toBe(true)
+      expect(
+        validateEditableDesignInput({ ...baseDesign, widthCm: value, heightCm: value }),
+      ).toEqual([])
+    }
+    for (const value of [0, -1, 0.001, 4.591, NaN, Infinity, 4294967295.01]) {
+      expect(isDesignCm(value)).toBe(false)
+    }
+    expect(validateEditableDesignInput({ ...baseDesign, quantity: 1.5 })).not.toEqual([])
+  })
   it('accepts positive integer centimeter values', () => {
     expect(isPositiveIntegerCm(1)).toBe(true)
     expect(isPositiveIntegerCm(55)).toBe(true)
@@ -78,7 +91,7 @@ describe('editable design validation', () => {
   })
 
   it('reports invalid dimensions with stable technical codes', () => {
-    const errors = validateEditableDesignInput({ ...baseDesign, widthCm: 8.5, heightCm: 0 })
+    const errors = validateEditableDesignInput({ ...baseDesign, widthCm: 8.501, heightCm: 0 })
 
     expect(errors).toEqual([
       { code: 'invalid_dimensions', field: 'widthCm', designId: 'design-1' },

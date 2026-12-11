@@ -60,7 +60,7 @@ Playwright no puede conectarse mediante `tauri://localhost` ni sustituye a WebDr
 ### Frontend
 
 - Selección múltiple secuencial, errores parciales/reintento y cancelación de diálogo.
-- Edición entera positiva, cantidad mínima 1, duplicado y eliminación confirmada.
+- Importación/edición con máximos positivos de 0,01 cm, cantidad entera mínima 1, duplicado y eliminación confirmada. La plancha conserva cm enteros.
 - Cambio de plancha aplica explícitamente dimensiones válidas; campos pendientes bloquean generar/guardar/exportar.
 - Generación rechaza petición vacía y libera loading ante fallos; descarta respuestas antiguas.
 - Importación pendiente no contamina un trabajo restaurado.
@@ -68,6 +68,11 @@ Playwright no puede conectarse mediante `tauri://localhost` ni sustituye a WebDr
 - Área visible y reservada diferenciadas; métricas por hoja/globales.
 
 ### SVG con viewport fraccionario
+
+- Issue #27: SVG sintético `viewBox="0 0 235 235"`, rectángulo transparente completo y cuadrado visible con coordenadas fraccionarias y padding. Importar → packing real → PNG de 17 cm a 300 DPI; escanear independientemente el alpha del PNG y exigir cada borde y ambos tamaños a ≤1 px de su caja. El raster de medición tiene lado mayor ≥4700 px.
+- Regresión de compatibilidad: JSON v1 con máximos enteros y bounds SVG históricos, incluidos viewports fraccionarios, carga/guarda/exporta sin cambiar metadatos; cambios reales del archivo o bounds falsos se rechazan.
+- Paridad de validación TS/Rust: 0,01; 2,80; 4,59; 10,5; enteros históricos y límite superior aceptados; cero, negativos, no finitos, milésimas y fuera de rango rechazados. El ruido binario se tolera sin redondear intenciones.
+- MCP: schema numérico `multipleOf: 0.01` en importación normal, regiones y edición; recorrido con decimales hasta exportación real y mutaciones inválidas atómicas. E2E `size-precision.spec.ts`: importar/editar/guardar/recuperar/generar/exportar decimales, comprobando payloads; IPC y disco simulados explícitamente.
 
 - Regresión de la revisión de la PR: un cuadrado de 10 × 10 en un viewport de 10,1 × 10 conserva la proporción 1 al importar y se exporta igual de ancho que de alto.
 - La vista previa (`getPreviewCrop`) pasa de bounds a unidades del original con un factor uniforme y de ahí a la miniatura por eje. Regresión: un logo en una miniatura coloreada redondeada por eje (1000 × 101 → 512 × 52) no se desplaza.

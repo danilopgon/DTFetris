@@ -5,7 +5,7 @@ Estos flujos muestran cómo viajan los datos entre usuario, frontend y backend R
 ## Importar diseño
 
 ```text
-Usuario introduce ancho y alto solicitados en cm enteros en el panel lateral
+Usuario introduce ancho y alto máximos positivos en incrementos de 0,01 cm en el panel lateral
   -> Usuario pulsa "Importar diseño"
    -> Se abre el selector de uno o varios archivos (filtro: PNG y SVG únicamente)
   -> Si el usuario cancela: flujo termina, no hay cambios
@@ -40,7 +40,7 @@ Usuario configura diseños y pulsa "Generar"
 ```text
 Usuario pulsa "Editar" en un diseño
   -> Frontend muestra campos en español para nombre, ancho solicitado, alto solicitado, cantidad y rotación
-  -> Si nombre está vacío, dimensiones no son enteros positivos o cantidad es menor que 1:
+   -> Si nombre está vacío, máximos no son positivos en incrementos de 0,01 cm o cantidad no es entera positiva:
        -> Se muestra validación en español y el diseño previo queda intacto
   -> Si la edición es válida:
        -> store.updateDesign actualiza el diseño

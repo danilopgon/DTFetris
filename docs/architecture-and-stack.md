@@ -103,6 +103,8 @@ El output siempre es PNG, independientemente del formato de entrada.
 
 ## Preview y seguridad local
 
+Máximos de diseño: `number` en TypeScript y `f64` en Rust, validados en incrementos de 0,01 cm tanto en UI como en commands/MCP. No cambia el JSON v1; planchas y cantidades conservan su regla entera. Los bounds SVG nuevos se miden con escala uniforme a ≥4700 px en el lado mayor; al reinspeccionar un JSON antiguo se conserva y verifica su raster histórico. Preview y exportación usan el sistema de coordenadas persistido, sin migración silenciosa.
+
 - Konva representa todas las hojas; carga una imagen por ruta compartida con `convertFileSrc`, recorta límites normalizados y aplica ajuste centrado/rotación iguales a exportación.
 - Protocolo asset habilitado únicamente para `$APPDATA/design-assets/**`; CSP permite el origen local de imágenes y el IPC necesario, no recursos remotos arbitrarios.
 - Permisos de diálogo: abrir, guardar y confirmar. No se añaden servicios externos.

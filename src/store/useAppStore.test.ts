@@ -144,6 +144,8 @@ describe('useAppStore sheet configuration', () => {
     expect(useAppStore.getState().sheets).toEqual([])
     expect(useAppStore.getState().isLayoutStale).toBe(true)
     useAppStore.getState().setSheetSize(0, 10)
+    useAppStore.getState().setSheetSize(40.01, 80)
+    useAppStore.getState().setSheetSize(40, 80.01)
     expect(useAppStore.getState().sheetConfig).toEqual({
       widthCm: 40,
       heightCm: 80,
@@ -407,7 +409,7 @@ describe('useAppStore design editing actions', () => {
   it('rejects invalid updates and leaves previous design and layout unchanged', () => {
     seedDesignWithSheet()
 
-    const result = useAppStore.getState().updateDesign('design-1', { quantity: 0, widthCm: 10.5 })
+    const result = useAppStore.getState().updateDesign('design-1', { quantity: 0, widthCm: 10.501 })
 
     expect(result).toEqual({
       ok: false,

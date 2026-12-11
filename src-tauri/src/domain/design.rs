@@ -1,5 +1,15 @@
 use serde::{Deserialize, Serialize};
 
+/// Design maximum dimensions, in 0.01 cm increments. Same tolerance as TypeScript;
+/// it only absorbs binary floating point noise, never rounds user input silently.
+pub fn is_design_cm(value: f64) -> bool {
+    let hundredths = value * 100.0;
+    value.is_finite()
+        && value >= 0.01
+        && value <= u32::MAX as f64
+        && (hundredths - hundredths.round()).abs() <= 0.0001
+}
+
 /// Image format of the imported design source file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -9,7 +19,8 @@ pub enum ImageFormat {
 }
 
 /// Bounding box of the visible artwork within the source image.
-/// All coordinates are in pixels relative to the source image top-left corner.
+/// All coordinates are integer pixels in the measurement raster (high-resolution
+/// for new SVGs, intrinsic for PNGs and legacy SVGs), relative to its top-left.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VisibleBounds {
@@ -33,6 +44,7 @@ pub struct DesignInput {
     pub id: String,
     pub name: String,
     pub image_path: String,
+    /// Maximum dimensions, positive multiples of 0.01 cm (same JSON number as TS).
     pub width_cm: f64,
     pub height_cm: f64,
     /// Source image format.
@@ -112,7 +124,7 @@ pub fn fitted_visible_size_cm(design: &DesignInput) -> Result<(f64, f64), String
             > 1e-10 * (b.width_px / b.height_px)
         || ![design.width_cm, design.height_cm]
             .iter()
-            .all(|v| v.is_finite() && *v > 0.0 && v.fract() == 0.0 && *v <= u32::MAX as f64)
+            .all(|v| is_design_cm(*v))
     {
         return Err("Las medidas o metadatos visibles del diseño no son válidos.".into());
     }
@@ -143,6 +155,24 @@ mod tests {
             height_px: 80.0,
             source_width_px: 120.0,
             source_height_px: 80.0,
+        }
+    }
+
+    #[test]
+    fn design_centimeters_match_typescript_hundredth_contract() {
+        for value in [0.01, 2.8, 4.59, 10.5, 58.0, 4294967294.99, 4294967295.0] {
+            assert!(super::is_design_cm(value), "{value}");
+        }
+        for value in [
+            0.0,
+            -1.0,
+            0.001,
+            4.591,
+            f64::NAN,
+            f64::INFINITY,
+            4294967295.01,
+        ] {
+            assert!(!super::is_design_cm(value), "{value}");
         }
     }
 

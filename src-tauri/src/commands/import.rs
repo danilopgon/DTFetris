@@ -1,5 +1,5 @@
 use crate::domain::assets::{inspect_asset, EMPTY_ARTWORK_ERROR, MAX_ASSET_BYTES};
-use crate::domain::design::{DesignInput, ImageFormat};
+use crate::domain::design::{is_design_cm, DesignInput, ImageFormat};
 use std::path::{Path, PathBuf};
 use tauri::Manager;
 use uuid::Uuid;
@@ -55,15 +55,7 @@ fn detect_format(path: &Path) -> Result<ImageFormat, ImportError> {
 // ─── Validation ──────────────────────────────────────────────────────────────
 
 fn validate_dimensions(width_cm: f64, height_cm: f64) -> Result<(), ImportError> {
-    if width_cm <= 0.0
-        || height_cm <= 0.0
-        || !width_cm.is_finite()
-        || !height_cm.is_finite()
-        || width_cm.fract() != 0.0
-        || height_cm.fract() != 0.0
-        || width_cm > u32::MAX as f64
-        || height_cm > u32::MAX as f64
-    {
+    if !is_design_cm(width_cm) || !is_design_cm(height_cm) {
         return Err(ImportError::InvalidDimensions);
     }
     Ok(())
@@ -331,11 +323,12 @@ mod tests {
     }
 
     #[test]
-    fn physical_dimensions_reject_fractional_and_non_finite_values() {
+    fn physical_dimensions_accept_hundredths_and_reject_invalid_precision() {
         for value in [
             0.0,
             -1.0,
-            1.5,
+            1.501,
+            0.001,
             f64::INFINITY,
             f64::NAN,
             u32::MAX as f64 + 1.0,
@@ -350,6 +343,8 @@ mod tests {
             );
         }
         assert_eq!(validate_dimensions(60.0, 100.0), Ok(()));
+        assert_eq!(validate_dimensions(2.80, 4.59), Ok(()));
+        assert_eq!(validate_dimensions(0.01, 1.5), Ok(()));
     }
 
     // ── Helpers ────────────────────────────────────────────────────────────
@@ -555,18 +550,30 @@ mod tests {
         let vb = &result.visible_bounds;
         // The red rect is at x=5..15, y=5..15 in a 20×20 SVG.
         assert_eq!(
-            vb.source_width_px, 20.0,
-            "source width is SVG intrinsic width"
+            vb.source_width_px, 4700.0,
+            "source width is the high-resolution metadata raster"
         );
         assert_eq!(
-            vb.source_height_px, 20.0,
-            "source height is SVG intrinsic height"
+            vb.source_height_px, 4700.0,
+            "source height is the high-resolution metadata raster"
         );
         // Visible content starts at x=5, y=5 and is 10×10.
-        assert_eq!(vb.x_px, 5.0, "SVG visible x starts at rect position");
-        assert_eq!(vb.y_px, 5.0, "SVG visible y starts at rect position");
-        assert_eq!(vb.width_px, 10.0, "SVG visible width matches rect width");
-        assert_eq!(vb.height_px, 10.0, "SVG visible height matches rect height");
+        assert_eq!(
+            vb.x_px, 1175.0,
+            "SVG visible x starts at scaled rect position"
+        );
+        assert_eq!(
+            vb.y_px, 1175.0,
+            "SVG visible y starts at scaled rect position"
+        );
+        assert_eq!(
+            vb.width_px, 2350.0,
+            "SVG visible width matches scaled rect width"
+        );
+        assert_eq!(
+            vb.height_px, 2350.0,
+            "SVG visible height matches scaled rect height"
+        );
 
         std::fs::remove_dir_all(&dir).ok();
         std::fs::remove_dir_all(&dest).ok();

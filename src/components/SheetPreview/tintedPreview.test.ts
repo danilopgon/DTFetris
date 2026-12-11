@@ -101,6 +101,31 @@ describe('getPreviewCrop', () => {
     })
   })
 
+  it('maps high-resolution SVG measurement bounds back to intrinsic units and tinted thumbnails', () => {
+    const highResolution = {
+      xPx: 1175,
+      yPx: 1175,
+      widthPx: 2350,
+      heightPx: 2350,
+      sourceWidthPx: 4700,
+      sourceHeightPx: 4700,
+    }
+    expect(getPreviewCrop(highResolution, { width: 20, height: 20 })).toEqual({
+      x: 5,
+      y: 5,
+      width: 10,
+      height: 10,
+    })
+    expect(
+      getPreviewCrop(highResolution, { width: 20, height: 20 }, { width: 512, height: 512 }),
+    ).toEqual({
+      x: 128,
+      y: 128,
+      width: 256,
+      height: 256,
+    })
+  })
+
   it('maps a tinted thumbnail per axis after its independent rounding', () => {
     // Regression (PR review): 1000 × 101 PNG with a 10 × 10 logo at (900, 40) tinted to 512 × 52.
     const logo = {

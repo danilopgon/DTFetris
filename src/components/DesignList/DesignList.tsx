@@ -9,7 +9,7 @@ import type {
 } from '../../types/domain'
 import {
   getFittedVisibleSizeCm,
-  isPositiveIntegerCm,
+  isDesignCm,
   isValidColorOverride,
   validateEditableDesignInput,
 } from '../../types/domain'
@@ -46,7 +46,7 @@ export default function DesignList() {
 
   const parsedWidth = Number(widthCm)
   const parsedHeight = Number(heightCm)
-  const isValid = isPositiveIntegerCm(parsedWidth) && isPositiveIntegerCm(parsedHeight)
+  const isValid = isDesignCm(parsedWidth) && isDesignCm(parsedHeight)
   const canImport = !!selectedPath && isValid && !isImporting
 
   async function handleSelectFile() {
@@ -202,8 +202,8 @@ export default function DesignList() {
           <input
             id="design-width-cm"
             type="number"
-            min={1}
-            step={1}
+            min={0.01}
+            step={0.01}
             value={widthCm}
             onChange={(e) => setWidthCm(e.target.value)}
             placeholder="ej. 10"
@@ -218,8 +218,8 @@ export default function DesignList() {
           <input
             id="design-height-cm"
             type="number"
-            min={1}
-            step={1}
+            min={0.01}
+            step={0.01}
             value={heightCm}
             onChange={(e) => setHeightCm(e.target.value)}
             placeholder="ej. 8"
@@ -239,7 +239,7 @@ export default function DesignList() {
         </button>
         <p className="help">
           Puedes seleccionar varios archivos. Las medidas máximas se aplican a todos; después puedes
-          editar cada diseño.
+          editar cada diseño. Precisión de 0,01 cm (0,1 mm).
         </p>
         <p className="help">
           Máximo 20 MiB y 32 millones de píxeles por diseño. En SVG, convierte texto a trazados; no
@@ -279,8 +279,8 @@ export default function DesignList() {
                     <input
                       id={`design-edit-width-${d.id}`}
                       type="number"
-                      min={1}
-                      step={1}
+                      min={0.01}
+                      step={0.01}
                       value={editForm.widthCm}
                       onChange={(e) => updateEditForm({ widthCm: e.target.value })}
                       className="field"
@@ -293,8 +293,8 @@ export default function DesignList() {
                     <input
                       id={`design-edit-height-${d.id}`}
                       type="number"
-                      min={1}
-                      step={1}
+                      min={0.01}
+                      step={0.01}
                       value={editForm.heightCm}
                       onChange={(e) => updateEditForm({ heightCm: e.target.value })}
                       className="field"
@@ -479,7 +479,9 @@ function mapDomainErrorToSpanish(error: DomainValidationError | undefined): stri
     return 'El color debe tener el formato #RRGGBB (seis dígitos hexadecimales).'
   if (error?.field === 'quantity') return 'La cantidad debe ser al menos 1.'
   if (error?.field === 'name') return 'El nombre es obligatorio.'
-  if (error?.field === 'widthCm') return 'El ancho máximo debe ser un número entero mayor que 0.'
-  if (error?.field === 'heightCm') return 'El alto máximo debe ser un número entero mayor que 0.'
+  if (error?.field === 'widthCm')
+    return 'El ancho máximo debe ser positivo, con precisión de 0,01 cm.'
+  if (error?.field === 'heightCm')
+    return 'El alto máximo debe ser positivo, con precisión de 0,01 cm.'
   return 'No se pudieron guardar los cambios del diseño.'
 }
