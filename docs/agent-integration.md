@@ -60,7 +60,7 @@ El agente debe usar las herramientas descubiertas en `tools/list`, no inventar c
 
 Las respuestas de estado contienen `job`, `layout`, `layoutPending`, `jobPath` y `recommendedJobPath`. No se deben fabricar IDs: usar los devueltos al importar o inspeccionar. Los nombres de destino son basenames seguros, no rutas arbitrarias. El servidor rechaza argumentos desconocidos y mantiene el trabajo anterior cuando una mutación es inválida.
 
-`widthCm`/`heightCm` de **diseño** (`import_design`, `import_design_region`, `update_design`) son números positivos en incrementos de **0,01 cm (0,1 mm)**: schema `type: number`, `minimum: 0.01`, `multipleOf: 0.01`, máximo 4294967295. Ejemplo: `{"path":"emblema.svg","widthCm":2.80,"heightCm":4.59}`. No truncar ni redondear máximos; precisión superior se rechaza atómicamente. `configure_sheet` mantiene cm enteros positivos y `quantity` sigue entero. Los tipos compartidos son `number`/`f64` y los JSON v1 anteriores con enteros siguen abriendo.
+`widthCm`/`heightCm` de **diseño** (`import_design`, `import_design_region`, `update_design`) son números positivos en incrementos de **0,01 cm (0,1 mm)**: schema `type: number`, `minimum: 0.01`, máximo 4294967295, sin `multipleOf` (con coma flotante, validadores estrictos rechazarían valores válidos como 4,59); la precisión la valida el servidor con tolerancia al ruido binario. Ejemplo: `{"path":"emblema.svg","widthCm":2.80,"heightCm":4.59}`. No truncar ni redondear máximos; precisión superior se rechaza atómicamente. `configure_sheet` mantiene cm enteros positivos y `quantity` sigue entero. Los tipos compartidos son `number`/`f64` y los JSON v1 anteriores con enteros siguen abriendo.
 
 ## Flujo y límites
 

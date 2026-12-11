@@ -60,7 +60,8 @@ fn decimal_design_dimensions_cover_schema_import_update_regions_and_persistence_
         for field in ["widthCm", "heightCm"] {
             let schema = &tool["inputSchema"]["properties"][field];
             assert_eq!(schema["type"], "number");
-            assert_eq!(schema["multipleOf"], 0.01);
+            // No multipleOf: binary floats make strict validators reject valid values like 4.59.
+            assert!(schema.get("multipleOf").is_none());
             assert_eq!(schema["minimum"], 0.01);
         }
     }

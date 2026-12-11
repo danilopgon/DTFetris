@@ -936,7 +936,7 @@ fn rpc_error(id: Value, code: i32, message: &str) -> Value {
 }
 
 fn tools() -> Vec<Value> {
-    let cm = json!({"type":"number","minimum":0.01,"maximum":u32::MAX,"multipleOf":0.01,"description":"Máximo positivo en centímetros, con precisión de 0,01 cm (0,1 mm)."});
+    let cm = json!({"type":"number","minimum":0.01,"maximum":u32::MAX,"description":"Máximo positivo en centímetros, con precisión de 0,01 cm (0,1 mm); el servidor rechaza más decimales."});
     let sheet_cm = json!({"type":"integer","minimum":1,"maximum":u32::MAX});
     let name = json!({"type":"string","minLength":1,"maxLength":512});
     let id = json!({"type":"string","minLength":1});
