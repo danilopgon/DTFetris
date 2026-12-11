@@ -270,7 +270,8 @@ function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message
   const code = String(error)
   const messages: Record<string, string> = {
-    invalid_dimensions: 'Las dimensiones deben ser centímetros enteros mayores que cero.',
+    invalid_dimensions:
+      'Revisa las medidas: plancha en cm enteros positivos y diseños con precisión de 0,01 cm.',
     invalid_quantity: 'Introduce cantidades enteras mayores que cero e importa al menos un diseño.',
     invalid_design: 'Revisa los datos de los diseños antes de generar.',
     too_many_items: 'El trabajo tiene demasiadas copias. Divídelo en trabajos más pequeños.',

@@ -133,6 +133,31 @@ Pasada `/hallmark redesign src` (profundidad completa, pantalla de aplicación) 
 - Un encargo real mostró piezas finas tocando el borde de la plancha (riesgo de perderlas al recortar o si el RIP come borde). Nuevo **margen exterior** (`marginCm`), 10 mm en trabajos nuevos, 0 en JSON antiguos: el packing usa solo el área interior y la exportación lo valida. El encargo se rehízo con 20 mm de borde y 13 mm de separación en 3 planchas, con el borde libre medido en el PNG (20,0 mm mínimo).
 - Evidencia: cargo test 114, vitest 154, E2E 7 con la referencia visual revisada, lint y tsc en verde.
 
+### Issue #27: precisión de máximos y bordes SVG (2026-12-11, rama `fix/size-precision-27`)
+
+- Issue leído con `gh issue view 27 --json title,body`; incremento limitado a este worktree, inicialmente limpio. Solo fixtures sintéticos propios y directorios temporales: sin datos reales del taller ni acceso a `E:\`.
+- Implementación, regresiones y documentación de contrato en commit `0194e01` (`fix: corrige máximos decimales y precisión de bordes SVG (#27)`).
+- Máximos de diseño en **0,01 cm = 0,1 mm**, porque permite reproducir 2,80 × 4,59 cm sin cambiar las unidades del dominio. UI de importación/edición, store mediante la validación compartida, commands Rust, packing, persistencia, exportación y MCP alineados (`number`/`f64`). Se rechazan cero, negativos, no finitos y precisión superior; solo se tolera ruido binario. Plancha y cantidades mantienen sus reglas enteras. JSON sigue en v1 y acepta medidas antiguas enteras.
+- SVG: raster de medición con **lado mayor ≥4700 px**, escala uniforme y límites de raster/capas comprobados antes de reservar memoria. Exportación vectorial directa a tamaño final. Los JSON antiguos se reinspeccionan a su resolución histórica, sin cambiar su proporción/tamaño; para mejorar precisión se reimporta explícitamente. También se prueba un asset compartido con metadatos históricos y nuevos en un mismo trabajo.
+- Regresiones: SVG sintético `viewBox` 235 × 235 con relleno transparente y arte visible descentrado en coordenadas fraccionarias → importación → packing → PNG real de 17 cm. Escaneo independiente del PNG: cada borde y ambos tamaños a **≤1 px** de la caja esperada. Cubiertos también viewport fraccionario, conversión del crop de preview, presupuesto de capas escalado, máximos 2,80 × 4,59 cm en packing, schema/MCP con decimales (importar, editar y recortar regiones), guardar/cargar/exportar y compatibilidad histórica UI/MCP.
+- Referencia visual Windows revisada: el diff solo añade la ayuda «Precisión de 0,01 cm (0,1 mm)», sin cambios de composición. Actualizada mediante `npx playwright test tests/e2e/job-flow.spec.ts tests/e2e/size-precision.spec.ts --update-snapshots` (**3 correctos**) y comprobada después sin actualizar snapshots.
+
+Verificación final:
+
+| Comando | Resultado |
+|---|---|
+| `pnpm install --frozen-lockfile --ignore-scripts` | Correcto, lockfile intacto; no se ejecutaron scripts de dependencias. |
+| `npm run test` | **156 tests, 9 archivos, correctos**. |
+| `npm run lint` | Correcto. |
+| `npx tsc --noEmit` | Correcto. |
+| `cargo test` desde `src-tauri` | **121 tests correctos**, binarios y doc-tests sin fallos. |
+| `npm run test:e2e` | **8 tests Chromium correctos**, IPC/diálogos simulados; incluye el recorrido decimal completo. |
+| `npm run build:frontend` | Correcto (TypeScript + Vite). |
+| `cargo fmt --check` desde `src-tauri`, `git diff --check` | Correctos. |
+
+- Intentos iniciales no contados como aprobados: Vitest ausente antes de instalar dependencias; error de compilación por sombreado de variable, corregido; aserciones antiguas de cm enteros y tamaños SVG nativos actualizadas; test E2E de `ValidityState` corregido para leer su booleano y snapshot de ayuda revisado antes de actualizar. Las suites finales pasan sin omitir tests ni relajar tolerancias.
+- Sin bloqueantes pendientes del issue. No se recompilaron paquetes release/instaladores ni se ejecutó prueba nativa o impresión/RIP en este incremento; E2E web no acredita escritorio nativo. Advertencia no bloqueante preexistente: datos Browserslist antiguos. Sin push ni PR; no se modifican `main` ni otros worktrees.
+
 Prioridad inmediata: que el usuario compare y apruebe o corrija el encargo de 10 mm antes de darlo por bueno.
 
 Continuación breve: «Lee AGENTS.md y docs/roadmap.md. Conserva la evidencia del MVP base y verifica los incrementos G/H (color y MCP/ingesta). No reintroduzcas un proceso pesado. Para pruebas nativas usa solo fixtures propios y herramientas autorizadas, sin tocar trabajos reales».

@@ -1,8 +1,20 @@
 export type Cm = number
 
+/** Máximos de diseño: 0,01 cm. Mantener alineado con is_design_cm en Rust. */
+export function isDesignCm(value: number): value is Cm {
+  const hundredths = value * 100
+  return (
+    Number.isFinite(value) &&
+    value >= 0.01 &&
+    value <= 4_294_967_295 &&
+    Math.abs(hundredths - Math.round(hundredths)) <= 0.0001
+  )
+}
+
 export type ImageFormat = 'png' | 'svg'
 
 export type VisibleBounds = {
+  /** Integer pixels in the measurement raster; SVGs need not match intrinsic pixels. */
   xPx: number
   yPx: number
   widthPx: number
@@ -13,7 +25,7 @@ export type VisibleBounds = {
 
 export type ImportDesignRequest = {
   sourcePath: string
-  widthCm: Cm
+  widthCm: Cm // Positive multiples of 0.01 cm, validated by isDesignCm / is_design_cm.
   heightCm: Cm
 }
 
@@ -149,11 +161,11 @@ export type Job = {
 export function validateEditableDesignInput(design: DesignInput): DomainValidationError[] {
   const errors: DomainValidationError[] = []
 
-  if (!isPositiveIntegerCm(design.widthCm)) {
+  if (!isDesignCm(design.widthCm)) {
     errors.push({ code: 'invalid_dimensions', field: 'widthCm', designId: design.id })
   }
 
-  if (!isPositiveIntegerCm(design.heightCm)) {
+  if (!isDesignCm(design.heightCm)) {
     errors.push({ code: 'invalid_dimensions', field: 'heightCm', designId: design.id })
   }
 

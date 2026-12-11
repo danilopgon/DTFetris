@@ -50,6 +50,91 @@ fn import(server: &mut Server, path: &str) -> String {
 }
 
 #[test]
+fn decimal_design_dimensions_cover_schema_import_update_regions_and_persistence_export() {
+    let f = Fixture::new();
+    f.png("art.png");
+    logo_sheet(&f);
+    let mut s = f.server();
+    for name in ["import_design", "import_design_region", "update_design"] {
+        let tool = tools().into_iter().find(|t| t["name"] == name).unwrap();
+        for field in ["widthCm", "heightCm"] {
+            let schema = &tool["inputSchema"]["properties"][field];
+            assert_eq!(schema["type"], "number");
+            // No multipleOf: binary floats make strict validators reject valid values like 4.59.
+            assert!(schema.get("multipleOf").is_none());
+            assert_eq!(schema["minimum"], 0.01);
+        }
+    }
+    s.call("configure_sheet", json!({"widthCm":10,"heightCm":10}))
+        .unwrap();
+    s.call(
+        "import_design",
+        json!({"path":"art.png","widthCm":2.80,"heightCm":4.59}),
+    )
+    .unwrap();
+    let id = s.job.designs[0].id.clone();
+    s.call(
+        "update_design",
+        json!({"id":id,"widthCm":2.79,"heightCm":4.58}),
+    )
+    .unwrap();
+    let before = s.snapshot();
+    for value in [
+        json!(0),
+        json!(-1),
+        json!(0.001),
+        json!(2.801),
+        json!("2.80"),
+        json!(null),
+    ] {
+        assert!(s
+            .call("update_design", json!({"id":id,"widthCm":value}))
+            .is_err());
+        assert_eq!(s.snapshot(), before);
+    }
+    let detection_id = detection(&mut s, "sheet.png", None);
+    s.call("import_design_region", json!({"path":"sheet.png","regions":[1],"detectionId":detection_id,"widthCm":0.01,"heightCm":1.23})).unwrap();
+    s.call("save_job", json!({"name":"decimales.json"}))
+        .unwrap();
+    s.call("load_job", json!({"name":"decimales.json"}))
+        .unwrap();
+    assert_eq!(
+        (s.job.designs[0].width_cm, s.job.designs[0].height_cm),
+        (2.79, 4.58)
+    );
+    assert_eq!(s.job.designs[1].width_cm, 0.01);
+    s.call("run_packing", json!({})).unwrap();
+    s.call("export_png", json!({"name":"decimales.png","confirm":true}))
+        .unwrap();
+    assert!(f.0.join("workspace/exports/decimales.png").is_file());
+}
+
+#[test]
+fn legacy_svg_bounds_survive_mcp_save_load_and_export() {
+    let f = Fixture::new();
+    f.svg();
+    let mut s = f.server();
+    import(&mut s, "nested/art.svg");
+    let bounds = crate::domain::design::VisibleBounds {
+        x_px: 0.0,
+        y_px: 0.0,
+        width_px: 4.0,
+        height_px: 4.0,
+        source_width_px: 4.0,
+        source_height_px: 4.0,
+    };
+    s.job.designs[0].visible_bounds = bounds.clone();
+    s.call("save_job", json!({"name":"legacy.json"})).unwrap();
+    s.call("load_job", json!({"name":"legacy.json"})).unwrap();
+    assert_eq!(s.job.designs[0].visible_bounds, bounds);
+    s.call("configure_sheet", json!({"widthCm":4,"heightCm":4}))
+        .unwrap();
+    s.call("run_packing", json!({})).unwrap();
+    s.call("export_png", json!({"name":"legacy.png","confirm":true}))
+        .unwrap();
+}
+
+#[test]
 fn public_doctype_import_save_pack_export_and_detailed_metadata_failure() {
     let f = Fixture::new();
     let path = f.0.join("ingest/public.svg");
@@ -281,7 +366,7 @@ fn traversal_names_and_schemas_are_enforced_without_mutation() {
     }
     for args in [
         json!({"path":"art.png","widthCm":1,"heightCm":1,"shell":"oops"}),
-        json!({"path":"art.png","widthCm":1.5,"heightCm":1}),
+        json!({"path":"art.png","widthCm":1.501,"heightCm":1}),
         json!({"path":"art.png","widthCm":1,"heightCm":1,"quantity":0}),
         json!({"path":"art.png","widthCm":1,"heightCm":1,"quantity":1001}),
         json!({"path":"art.png","widthCm":1,"heightCm":1,"canRotate":"true"}),
@@ -848,7 +933,7 @@ fn import_design_region_rejects_invalid_requests_without_copies() {
         json!({"path":"sheet.png","regions":[1],"detectionId":"garbage","widthCm":1,"heightCm":1}),
         json!({"path":"sheet.png","rectPx":{"x":290,"y":0,"width":20,"height":5},"widthCm":1,"heightCm":1}),
         json!({"path":"sheet.png","rectPx":{"x":120,"y":80,"width":20,"height":20},"widthCm":1,"heightCm":1}),
-        json!({"path":"sheet.png","regions":[1],"detectionId":id,"widthCm":1.5,"heightCm":1}),
+        json!({"path":"sheet.png","regions":[1],"detectionId":id,"widthCm":1.501,"heightCm":1}),
         json!({"path":"sheet.png","regions":[1],"detectionId":id,"widthCm":1,"heightCm":1,"quantity":1001}),
         json!({"path":"sheet.png","regions":[1],"detectionId":id,"widthCm":1,"heightCm":1,"colorOverride":"rojo"}),
         json!({"path":"nested/art.svg","regions":[1],"detectionId":id,"widthCm":1,"heightCm":1}),

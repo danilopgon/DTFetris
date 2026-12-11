@@ -482,16 +482,16 @@ describe('DesignList editing UI', () => {
     expect(mockUpdateDesign).not.toHaveBeenCalled()
   })
 
-  it('shows Spanish validation feedback when requested dimensions are fractional', async () => {
+  it('shows Spanish validation feedback for precision beyond hundredths', async () => {
     renderWithDesign()
 
     await userEvent.click(screen.getByRole('button', { name: /editar logo\.png/i }))
     await userEvent.clear(screen.getByRole('spinbutton', { name: 'Ancho máximo (cm)' }))
-    await userEvent.type(screen.getByRole('spinbutton', { name: 'Ancho máximo (cm)' }), '10.5')
+    await userEvent.type(screen.getByRole('spinbutton', { name: 'Ancho máximo (cm)' }), '10.501')
     await userEvent.click(screen.getByRole('button', { name: /guardar cambios/i }))
 
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'El ancho máximo debe ser un número entero mayor que 0.',
+      'El ancho máximo debe ser positivo, con precisión de 0,01 cm.',
     )
     expect(mockUpdateDesign).not.toHaveBeenCalled()
   })

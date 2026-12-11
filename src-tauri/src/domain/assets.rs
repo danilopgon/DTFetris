@@ -367,28 +367,64 @@ fn check_css_resources(value: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Integer raster where SVG visible bounds are measured, and the **uniform** scale from SVG
-/// units to it. Separate X/Y scales would stretch fractional viewports (10.1 × 10 → 11 × 10)
-/// and persist a deformed aspect ratio. Integer-sized SVGs keep scale 1, so existing jobs
-/// keep their bounds. Export and preview divide bounds by this scale to get SVG units.
+/// Metadata uses at least 4700 px on the longest side (~40 cm at 300 DPI),
+/// independently of the viewBox. Preserve larger intrinsic rasters and resource limits.
+/// One uniform scale avoids stretching fractional viewports.
 pub fn svg_metadata_raster(tree: &resvg::usvg::Tree) -> (u32, u32, f32) {
+    let (w, h) = (tree.size().width(), tree.size().height());
+    let target_scale = (4700.0 / w.max(h)).max(1.0);
+    let (width, height) = (
+        (w * target_scale).ceil() as u32,
+        (h * target_scale).ceil() as u32,
+    );
+    let scale = (width as f32 / w).min(height as f32 / h);
+    (width, height, scale)
+}
+
+fn legacy_svg_metadata_raster(tree: &resvg::usvg::Tree) -> (u32, u32, f32) {
     let (w, h) = (tree.size().width(), tree.size().height());
     let (width, height) = (w.ceil() as u32, h.ceil() as u32);
     let scale = (width as f32 / w).min(height as f32 / h);
     (width, height, scale)
 }
 
+/// Only two known coordinate systems are accepted. Legacy jobs retain their bounds
+/// and physical size; they must be reimported explicitly to gain the finer measurement.
+pub fn svg_raster_for_bounds(
+    tree: &resvg::usvg::Tree,
+    bounds: &VisibleBounds,
+) -> Result<(u32, u32, f32), String> {
+    for raster in [svg_metadata_raster(tree), legacy_svg_metadata_raster(tree)] {
+        if bounds.source_width_px == f64::from(raster.0)
+            && bounds.source_height_px == f64::from(raster.1)
+        {
+            return Ok(raster);
+        }
+    }
+    Err("El SVG no coincide con sus dimensiones persistidas.".into())
+}
+
 /// Read and rescan a real PNG/SVG, never copying files or trusting JSON metadata.
 /// Paths may be relative during import; persistence enforces absolute paths.
 pub fn inspect_asset(path: &Path, format: &ImageFormat) -> Result<VisibleBounds, String> {
-    let expected = match format {
+    inspect_asset_with_bounds(path, format, None)
+}
+
+/// Rescans persisted resources at their original measurement resolution, including
+/// legacy SVGs. Never trusts the visible rectangle itself: all pixels are rescanned.
+pub fn inspect_asset_with_bounds(
+    path: &Path,
+    format: &ImageFormat,
+    expected: Option<&VisibleBounds>,
+) -> Result<VisibleBounds, String> {
+    let extension = match format {
         ImageFormat::Png => "png",
         ImageFormat::Svg => "svg",
     };
     if !path
         .extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case(expected))
+        .is_some_and(|e| e.eq_ignore_ascii_case(extension))
     {
         return Err("El formato del diseño no coincide con su archivo.".into());
     }
@@ -400,10 +436,14 @@ pub fn inspect_asset(path: &Path, format: &ImageFormat) -> Result<VisibleBounds,
         }
         ImageFormat::Svg => {
             let tree = parse_svg(&bytes)?;
-            let (width, height, scale) = svg_metadata_raster(&tree);
+            let (width, height, scale) = match expected {
+                Some(bounds) => svg_raster_for_bounds(&tree, bounds)?,
+                None => svg_metadata_raster(&tree),
+            };
+            check_raster_size(width, height)?;
+            validate_svg_tree_at_scale(&tree, scale, scale)?;
             let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)
                 .ok_or_else(|| "No hay memoria suficiente para validar el SVG.".to_string())?;
-            validate_svg_tree_at_scale(&tree, scale, scale)?;
             resvg::render(
                 &tree,
                 resvg::tiny_skia::Transform::from_scale(scale, scale),
@@ -577,6 +617,27 @@ mod tests {
     }
 
     #[test]
+    fn metadata_resolution_preserves_larger_sources_and_checks_scaled_layer_budget() {
+        for (w, h) in [(235, 235), (570, 91), (8000, 1000)] {
+            let svg = format!("<svg xmlns='http://www.w3.org/2000/svg' width='{w}' height='{h}'/>");
+            let tree = parse_svg(svg.as_bytes()).unwrap();
+            let (width, height, scale) = svg_metadata_raster(&tree);
+            assert!(width.max(height) >= 4700);
+            assert!(width >= w && height >= h);
+            check_raster_size(width, height).unwrap();
+            if w > 4700 {
+                assert_eq!(scale, 1.0);
+            }
+        }
+        let f = Fixture::new();
+        let path = f.0.join("filtered.svg");
+        fs::write(&path, "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><defs><filter id='blur'><feGaussianBlur stdDeviation='1'/></filter></defs><rect width='20' height='20' filter='url(#blur)'/></svg>").unwrap();
+        assert!(inspect_asset(&path, &ImageFormat::Svg)
+            .unwrap_err()
+            .contains("memoria"));
+    }
+
+    #[test]
     fn fractional_svg_uses_integer_raster_with_uniform_scale() {
         let f = Fixture::new();
         let path = f.0.join("fractional.svg");
@@ -584,11 +645,11 @@ mod tests {
         let bounds = inspect_asset(&path, &ImageFormat::Svg).unwrap();
         assert_eq!(
             (bounds.source_width_px, bounds.source_height_px),
-            (13.0, 8.0)
+            (4700.0, 2820.0)
         );
         assert_eq!(
             (bounds.x_px, bounds.y_px, bounds.width_px, bounds.height_px),
-            (12.0, 6.0, 1.0, 2.0)
+            (4342.0, 2481.0, 340.0, 321.0)
         );
     }
 }

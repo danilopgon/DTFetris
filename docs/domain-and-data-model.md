@@ -8,7 +8,7 @@ El dominio trabaja en centímetros. Las conversiones a píxeles son detalles de 
 |---|---|
 | Unidad fuente de verdad | Centímetros en todo el dominio. |
 | Dimensiones de plancha | Configurables por usuario, sin valores hardcodeados. |
-| Dimensiones físicas MVP | Plancha y celdas solicitadas de diseño usan centímetros enteros positivos; no se aceptan decimales, cero ni negativos. |
+| Dimensiones físicas MVP | Plancha en centímetros enteros positivos. Máximos de diseño positivos en incrementos de **0,01 cm (0,1 mm)**, mínimo 0,01 cm; cero, negativos, no finitos y precisión superior se rechazan. Máximo `u32::MAX` cm en ambos contratos. |
 | Plancha inicial de la app | Trabajo nuevo inicia con 60 cm de ancho x 100 cm de alto; no es una invariante del dominio. |
 | Cantidad editable | La cantidad de un diseño debe ser un entero `>= 1`; `0` no significa ocultar. |
 | Cantidad para generar | Generación/packing requiere al menos un diseño y cantidad positiva en todos; máximo operativo 1000 copias totales. |
@@ -65,7 +65,7 @@ La transparencia del archivo importado no debe deformar el arte ni cambiar su pr
 El área visible se define operativamente así:
 
 - Un píxel es visible si su alpha normalizado es `>= 0.01`; en alpha de 8 bits equivale a `>= 3/255`.
-- Para PNG y SVG se aplica el mismo umbral después de rasterizar. SVG se rasteriza con `resvg` antes de detectar límites visibles.
+- Para PNG y SVG se aplica el mismo umbral después de rasterizar. SVG se rasteriza con `resvg` antes de detectar límites visibles, en un raster con al menos **4700 px en el lado mayor**, nunca solo al tamaño pequeño del `viewBox`. Se conserva una resolución intrínseca mayor. Las dimensiones se redondean hacia arriba y se usa una sola escala uniforme `min(anchoRaster/anchoSVG, altoRaster/altoSVG)`.
 - El contorno visible es el bounding box alineado a ejes (AABB) de todos los píxeles que cumplen el umbral.
 - Bordes semitransparentes, gradientes y sombras cuentan si su alpha cumple el umbral; por debajo del umbral se ignoran.
 - Los límites se ajustan a píxeles enteros del raster. No se expande el contorno visible (0 mm); esto es distinto de la separación entre piezas, configurable por `gapCm` y de 3 mm en nuevos trabajos. No hay sangrado automático.
@@ -131,8 +131,8 @@ type DesignInput = {
   id: string
   name: string
   imagePath: string      // ruta en app_data_dir/design-assets/{uuid}.{ext}
-  widthCm: Cm            // celda solicitada por el usuario en cm enteros
-  heightCm: Cm           // celda solicitada por el usuario en cm enteros
+  widthCm: Cm            // máximo solicitado, incrementos de 0,01 cm
+  heightCm: Cm           // máximo solicitado, incrementos de 0,01 cm
   originalAspectRatio: number  // visibleWidthPx / visibleHeightPx del arte
   quantity: number
   canRotate: boolean
@@ -190,7 +190,8 @@ Los códigos técnicos como `does_not_fit` o `invalid_format` son valores establ
 ### Validación TypeScript
 
 - `isPositiveIntegerCm` acepta solo centímetros enteros positivos.
-- `validateEditableDesignInput` exige nombre no vacío, dimensiones enteras positivas y `quantity >= 1`.
+- `isDesignCm` (TS) e `is_design_cm` (Rust) aceptan máximos de diseño positivos en centésimas. Se tolera solo ruido binario: `abs(cm × 100 - round(cm × 100)) <= 0.0001` (hasta 0,000001 cm), sin redondear ni truncar la entrada.
+- `validateEditableDesignInput` exige nombre no vacío, máximos válidos en centésimas y cantidad entera `>= 1`.
 - `validatePackingRequest` exige plancha válida, diseños válidos y al menos un diseño; todas las cantidades son positivas.
 - `getFittedVisibleSizeCm` deriva el tamaño visible proporcional dentro de la celda solicitada sin modificar `DesignInput.widthCm` ni `DesignInput.heightCm`.
 
@@ -255,11 +256,13 @@ struct Sheet {
 - `src/types/domain.ts` define los tipos de dominio del frontend.
 - `src-tauri/src/domain/design.rs` define los structs serializables del backend.
 - `src-tauri/src/domain/packing.rs` implementa MaxRects determinista multipágina, cantidades y rotación por diseño.
-- `src-tauri/src/domain/assets.rs` valida los recursos con una política compartida. Los números de `VisibleBounds` se serializan como números JSON y deben ser enteros dentro de los límites de la fuente. SVG de tamaño intrínseco fraccionario se mide en un raster de dimensiones `ceil` con **una sola escala uniforme** `min(ceil(W)/W, ceil(H)/H)` (`svg_metadata_raster`). Escalas separadas por eje deformarían la proporción: un 10,1 × 10 pasaría a 11 × 10. Los SVG de medidas enteras usan escala 1, así que los trabajos existentes conservan sus bounds. Exportación y vista previa recalculan la misma escala para volver a coordenadas del SVG.
+- `src-tauri/src/domain/assets.rs` valida los recursos con una política compartida. Los números de `VisibleBounds` se serializan como números JSON y deben ser enteros dentro del raster de medición (no necesariamente los píxeles intrínsecos del SVG). `svg_metadata_raster` aumenta el lado mayor a 4700 px como mínimo con escala uniforme. Exportación y vista previa convierten esos bounds a unidades SVG con el mismo factor uniforme.
+- Compatibilidad SVG: `svg_raster_for_bounds` acepta únicamente las dimensiones del raster nuevo o las del raster histórico `ceil(W) × ceil(H)` con escala uniforme. `inspect_asset_with_bounds` vuelve a rasterizar y comparar todos los bounds a esa resolución. No se confía en el rectángulo persistido ni se cambia automáticamente la proporción/tamaño de un trabajo antiguo. Para ganar precisión en un SVG antiguo hay que reimportarlo.
 
 ## Persistencia y límites operativos
 
 - `Job { version: 1, sheetConfig, designs }`: se guardan entradas, no layouts derivados. Los nombres pueden repetirse; los IDs no. El duplicado comparte ruta.
+- Los tipos siguen siendo `number` en TypeScript y `f64` en Rust para máximos e importación; no hay cambio de versión JSON ni conversión de cm a mm. Los JSON anteriores con enteros siguen siendo válidos. Se elige 0,01 cm frente a 1 mm porque reproduce 2,80 × 4,59 cm y da un paso cercano al píxel de exportación (≈0,085 mm); el packing conserva su precisión interna independiente.
 - Assets: hasta 20 MiB, 32 millones de píxeles y 16384 píxeles por lado. PNG debe ser PNG real; SVG UTF-8 autocontenido, sin texto (convertir a trazados), imágenes anidadas/enlazadas, scripts, contenido HTML o patrones. Se limita también complejidad y memoria de capas/filtros SVG.
 - Exportación: hasta 100 millones de píxeles y 32768 píxeles por lado de raster destino. Estos límites protegen recursos; no fijan medidas de plancha.
 - Cambios de archivos se detectan por formato, geometría y límites visibles. No se mantiene hash: sustituir píxeles preservando exactamente los mismos bounds no se detecta como una edición.

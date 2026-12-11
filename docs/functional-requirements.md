@@ -6,7 +6,7 @@ Estos requisitos describen el comportamiento visible del MVP. Las reglas técnic
 
 El usuario puede seleccionar uno o varios archivos PNG/SVG por operación. La celda confirmada se aplica inicialmente a todos y después puede editarse por diseño. El frontend importa secuencialmente para limitar memoria; cada éxito se añade acumulativamente. Si alguno falla, conserva los éxitos y mantiene solo los fallidos seleccionados para reintentar.
 
-Antes de confirmar la importación, el usuario debe introducir el ancho y alto solicitados en centímetros enteros para la celda del diseño. El sistema no infiere dimensiones físicas a partir del `viewBox` ni de los metadatos del archivo.
+Antes de confirmar la importación, el usuario debe introducir el ancho y alto máximos en centímetros positivos con precisión de 0,01 cm (0,1 mm). El sistema no infiere dimensiones físicas a partir del `viewBox` ni de los metadatos del archivo.
 
 El archivo se copia al directorio de datos de la aplicación (`app_data_dir/design-assets/{uuid}.{ext}`) mediante el comando `import_design` en Rust. La referencia almacenada en el estado será la ruta copiada en disco, no el objeto `File` del navegador ni la ruta original del usuario.
 
@@ -21,8 +21,8 @@ Límites del MVP: 20 MiB, 32 millones de píxeles y 16384 píxeles por lado por 
 Cada diseño permitirá configurar:
 
 - Nombre.
-- Ancho solicitado en cm enteros.
-- Alto solicitado en cm enteros.
+- Ancho máximo en incrementos de 0,01 cm.
+- Alto máximo en incrementos de 0,01 cm.
 - Cantidad mínima `1`.
 - Rotación permitida.
 
@@ -51,7 +51,7 @@ El usuario podrá modificar en cualquier momento:
 - Cantidad.
 - Rotación permitida.
 
-La edición rechaza dimensiones fraccionarias, cero o negativas. La cantidad `0` no se usa para ocultar diseños; una futura exclusión deberá ser un control explícito.
+La edición rechaza dimensiones con precisión superior a 0,01 cm, no finitas, cero o negativas, sin truncarlas ni redondearlas. La cantidad debe ser entera positiva; `0` no se usa para ocultar diseños; una futura exclusión deberá ser un control explícito.
 
 ## RF-005 - Eliminación
 

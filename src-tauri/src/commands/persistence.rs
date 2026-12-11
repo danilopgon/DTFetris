@@ -1,5 +1,7 @@
-use crate::domain::assets::inspect_asset;
-use crate::domain::design::{fitted_visible_size_cm, parse_color_override, DesignInput};
+use crate::domain::assets::inspect_asset_with_bounds;
+use crate::domain::design::{
+    fitted_visible_size_cm, is_design_cm, parse_color_override, DesignInput,
+};
 use crate::domain::packing::{validate_gap_cm, validate_margin_cm, SheetConfig};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -86,12 +88,10 @@ fn validate_job(job: &Job) -> Result<(), String> {
                 "Los identificadores deben ser únicos y los nombres no pueden estar vacíos.".into(),
             );
         }
-        if !positive_integer(design.width_cm)
-            || !positive_integer(design.height_cm)
-            || design.quantity == 0
+        if !is_design_cm(design.width_cm) || !is_design_cm(design.height_cm) || design.quantity == 0
         {
             return Err(
-                "Las dimensiones y cantidades de diseño deben ser enteros positivos.".into(),
+                "Las medidas deben ser positivas con precisión de 0,01 cm y las cantidades enteras positivas.".into(),
             );
         }
         let bounds = &design.visible_bounds;
@@ -118,7 +118,7 @@ fn validate_job(job: &Job) -> Result<(), String> {
         if !path.is_absolute() {
             return Err("La ruta del diseño debe ser absoluta.".into());
         }
-        if inspect_asset(path, &design.format)? != *bounds {
+        if inspect_asset_with_bounds(path, &design.format, Some(bounds))? != *bounds {
             return Err(
                 "El archivo del diseño ha cambiado desde su importación; vuelve a importarlo."
                     .into(),
@@ -436,7 +436,7 @@ mod tests {
         j.sheet_config.width_cm = 0.0;
         invalid.push(j);
         let mut j = job.clone();
-        j.designs[0].width_cm = 1.5;
+        j.designs[0].width_cm = 1.501;
         invalid.push(j);
         let mut j = job.clone();
         j.designs[0].quantity = 0;
@@ -560,6 +560,100 @@ mod tests {
     }
 
     #[test]
+    fn legacy_svg_job_keeps_bounds_on_load_save_pack_and_export() {
+        use crate::domain::design::VisibleBounds;
+        for (svg, bounds) in [
+            (
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect x="5" y="5" width="10" height="10" fill="red"/></svg>"#,
+                VisibleBounds {
+                    x_px: 5.0,
+                    y_px: 5.0,
+                    width_px: 10.0,
+                    height_px: 10.0,
+                    source_width_px: 20.0,
+                    source_height_px: 20.0,
+                },
+            ),
+            (
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="12.5" height="7.5"><rect x="11.55" y="6.6" width=".9" height=".85" fill="red"/></svg>"#,
+                VisibleBounds {
+                    x_px: 12.0,
+                    y_px: 6.0,
+                    width_px: 1.0,
+                    height_px: 2.0,
+                    source_width_px: 13.0,
+                    source_height_px: 8.0,
+                },
+            ),
+        ] {
+            let f = Fixture::new();
+            fs::write(f.path("old.svg"), svg).unwrap();
+            let mut design = import_design_into(&f.0, &f.path("old.svg"), 2.0, 3.0).unwrap();
+            let mut modern = design.clone();
+            modern.id = "high-resolution".into();
+            design.original_aspect_ratio = bounds.width_px / bounds.height_px;
+            design.visible_bounds = bounds;
+            let job = Job {
+                version: 1,
+                sheet_config: SheetConfig {
+                    width_cm: 5.0,
+                    height_cm: 5.0,
+                    gap_cm: None,
+                    margin_cm: None,
+                },
+                designs: vec![design],
+            };
+            // Write the historical JSON as integer cm, without going through save_job.
+            let mut value = serde_json::to_value(&job).unwrap();
+            value["designs"][0]["widthCm"] = serde_json::json!(2);
+            value["designs"][0]["heightCm"] = serde_json::json!(3);
+            fs::write(f.path("old.json"), serde_json::to_vec(&value).unwrap()).unwrap();
+            let loaded = load_job(f.path("old.json")).unwrap();
+            assert_eq!(
+                loaded.designs[0].visible_bounds,
+                job.designs[0].visible_bounds
+            );
+            save_job(loaded.clone(), f.path("saved.json")).unwrap();
+            let packed = crate::domain::packing::pack(&crate::domain::packing::PackingRequest {
+                sheet: loaded.sheet_config.clone(),
+                designs: loaded.designs.clone(),
+            })
+            .unwrap();
+            crate::commands::export::export_png_into(
+                &packed.sheets,
+                &loaded.designs,
+                Path::new(&f.path("old.png")),
+            )
+            .unwrap();
+            // Same asset path, two legitimate measurement rasters in one job.
+            let mut mixed = loaded.clone();
+            mixed.designs.push(modern);
+            validate_job(&mixed).unwrap();
+            let packed = crate::domain::packing::pack(&crate::domain::packing::PackingRequest {
+                sheet: mixed.sheet_config,
+                designs: mixed.designs.clone(),
+            })
+            .unwrap();
+            crate::commands::export::export_png_into(
+                &packed.sheets,
+                &mixed.designs,
+                Path::new(&f.path("mixed.png")),
+            )
+            .unwrap();
+            // Compatibility must not allow fabricated rectangles or hide changed files.
+            let mut bad = loaded.clone();
+            bad.designs[0].visible_bounds.x_px -= 1.0;
+            assert!(validate_job(&bad).is_err());
+            fs::write(
+                &loaded.designs[0].image_path,
+                svg.replace("rect x=", "rect opacity='0' x="),
+            )
+            .unwrap();
+            assert!(load_job(f.path("old.json")).is_err());
+        }
+    }
+
+    #[test]
     fn fractional_svg_normalized_metadata_survives_import_save_load() {
         let f = Fixture::new();
         fs::write(f.path("fractional.svg"), r#"<svg xmlns="http://www.w3.org/2000/svg" width="12.5" height="7.5"><rect x="11.55" y="6.6" width="0.9" height="0.85" fill="red"/></svg>"#).unwrap();
@@ -567,13 +661,12 @@ mod tests {
         let bounds = &design.visible_bounds;
         assert_eq!(
             (bounds.source_width_px, bounds.source_height_px),
-            (13.0, 8.0)
+            (4700.0, 2820.0)
         );
-        // Uniform scale min(13/12.5, 8/7.5) = 1.04: the rect spans x 12.01–12.95 (column 12)
-        // and y 6.86–7.75 (rows 6–7), without the old extra vertical stretch.
+        // Uniform scale 376: high-resolution bounds, no per-axis stretch.
         assert_eq!(
             (bounds.x_px, bounds.y_px, bounds.width_px, bounds.height_px),
-            (12.0, 6.0, 1.0, 2.0)
+            (4342.0, 2481.0, 340.0, 321.0)
         );
         let job = Job {
             version: 1,

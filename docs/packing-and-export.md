@@ -6,9 +6,13 @@ Ambos motores son Rust. Centímetros son la fuente de verdad; no se hace packing
 
 Los anchos/altos solicitados son **límites máximos**, conservados en el diseño. El arte se ajusta proporcionalmente dentro, sin deformarse. Packing y placements usan el bbox visible resultante, no el área sobrante del rectángulo pedido.
 
+Los máximos aceptan **0,01 cm (0,1 mm)** desde importación, edición, MCP y JSON, sin truncar ni redondear la intención. La plancha sigue en cm enteros; las cantidades siguen siendo enteras positivas. La precisión de entrada no sustituye al punto fijo interno de 1 micrómetro.
+
 Ejemplo: máximos 10 × 8 cm y arte 2:1 → arte/footprint 10 × 5 cm. Un rótulo muy ancho pedido en 9 × 8 cm puede ocupar 9 × menos de 1 cm. Reservar 8 cm de alto desperdiciaría material y no corresponde al encargo real validado.
 
 Los límites visibles persistidos se detectan al importar con alpha `>= 3/255`. Padding transparente no define proporción ni tamaño impreso. Packing usa los metadatos, nunca abre/rasteriza archivos.
+
+Para SVG se mide a **4700 px como mínimo en el lado mayor** (aproximadamente un viewport de 40 cm a 300 DPI), con escala uniforme; se conserva una resolución intrínseca superior. Esto reduce la cuantización de viewBoxes pequeños y deja margen para arte que ocupa solo parte del viewport. No es una garantía subpíxel para arte arbitrariamente minúsculo ni para cualquier tamaño de impresión. Se comprueban tamaño de raster y presupuesto de capas/filtros **antes de asignar memoria**. La exportación sigue rasterizando el vector directamente a la resolución final, no amplía el bitmap de medición.
 
 ## MaxRects
 
@@ -37,7 +41,7 @@ pHYs = 11811 píxeles/metro ≈ 300 DPI
 Se redondea al entero más cercano, mitades positivas hacia arriba. El preview conserva decimales independientes. La plancha inicial requiere **334818228 bytes RGBA**, unos 335 MB / 319 MiB, más temporales.
 
 1. Validar IDs, cantidades completas, placements, rotación, dimensiones visibles ajustadas, límites y separación declarada.
-2. Reinspeccionar fuentes y comparar geometría/bounds persistidos. Recursos tienen una política acotada compartida.
+2. Reinspeccionar fuentes y comparar geometría/bounds persistidos. Para trabajos SVG antiguos se vuelve a medir con el raster histórico; no se altera su tamaño silenciosamente (reimportar para mejorar precisión). Recursos tienen una política acotada compartida.
 3. PNG: recortar padding, remuestrear en alpha premultiplicado para evitar halos de RGB invisible y volver a RGBA recto.
 4. SVG: rasterizar directamente a la resolución final usando los bounds medidos con escala uniforme (`svg_metadata_raster`), sin deformar viewports fraccionarios; comprobar memoria de capas a esa escala y convertir alpha premultiplicado de tiny-skia a recto.
 5. Si existe `colorOverride`, sustituir RGB después de remuestrear sin cambiar alpha ni fuente.

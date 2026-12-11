@@ -1,8 +1,10 @@
 use crate::domain::assets::{
-    inspect_asset, parse_svg, read_asset, svg_metadata_raster, validate_svg_tree_at_scale,
+    inspect_asset_with_bounds, parse_svg, read_asset, svg_raster_for_bounds,
+    validate_svg_tree_at_scale,
 };
 use crate::domain::design::{
-    fitted_visible_size_cm, parse_color_override, DesignInput, ImageFormat, Placement, Sheet,
+    fitted_visible_size_cm, is_design_cm, parse_color_override, DesignInput, ImageFormat,
+    Placement, Sheet,
 };
 use crate::domain::packing::{validate_gap_cm, validate_margin_cm, CM_QUANTUM};
 use image::{imageops, RgbaImage};
@@ -66,8 +68,8 @@ fn validate(sheets: &[Sheet], designs: &[DesignInput]) -> Result<(), String> {
             || by_id.insert(&d.id, d).is_some()
             || d.name.trim().is_empty()
             || d.image_path.trim().is_empty()
-            || !positive_integer(d.width_cm)
-            || !positive_integer(d.height_cm)
+            || !is_design_cm(d.width_cm)
+            || !is_design_cm(d.height_cm)
             || d.quantity == 0
             || ![
                 b.width_px,
@@ -231,10 +233,7 @@ fn artwork(d: &DesignInput, width: u32, height: u32) -> Result<RgbaImage, String
         }
         ImageFormat::Svg => {
             let tree = parse_svg(&data)?;
-            let (raster_w, raster_h, scale) = svg_metadata_raster(&tree);
-            if raster_w != b.source_width_px as u32 || raster_h != b.source_height_px as u32 {
-                return Err("El SVG no coincide con sus dimensiones persistidas.".into());
-            }
+            let (_, _, scale) = svg_raster_for_bounds(&tree, b)?;
             // Persisted bounds live in the uniformly scaled metadata raster. Render only
             // that window directly at export resolution, never an import-sized bitmap.
             let kx = f64::from(width) / b.width_px;
@@ -325,11 +324,21 @@ pub fn export_png_into(
     validate(sheets, designs)?;
     let mut inspected = HashMap::new();
     for design in designs {
-        let bounds = if let Some(bounds) = inspected.get(&design.image_path) {
+        // A shared SVG path may have both historical and high-resolution bounds.
+        let key = (
+            design.image_path.clone(),
+            design.visible_bounds.source_width_px as u32,
+            design.visible_bounds.source_height_px as u32,
+        );
+        let bounds = if let Some(bounds) = inspected.get(&key) {
             bounds
         } else {
-            let bounds = inspect_asset(Path::new(&design.image_path), &design.format)?;
-            inspected.entry(design.image_path.clone()).or_insert(bounds)
+            let bounds = inspect_asset_with_bounds(
+                Path::new(&design.image_path),
+                &design.format,
+                Some(&design.visible_bounds),
+            )?;
+            inspected.entry(key).or_insert(bounds)
         };
         if *bounds != design.visible_bounds {
             return Err("El archivo de diseño cambió desde la importación. Vuelve a importarlo antes de exportar.".into());
@@ -499,6 +508,53 @@ mod tests {
     }
 
     #[test]
+    fn small_viewbox_with_transparent_padding_fills_exported_box_within_one_pixel() {
+        let f = Fixture::new();
+        let source = f.0.join("small-padded.svg");
+        // Deliberately off-grid: the old 235 px scan added asymmetric transparent
+        // padding and changed the square's aspect ratio (issue #27).
+        fs::write(&source, r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 235 235"><rect width="235" height="235" fill="red" fill-opacity="0"/><rect x="59.23" y="58.71" width="115.42" height="115.42" fill="blue"/></svg>"#).unwrap();
+        let d = import_design_into(&f.0, source.to_str().unwrap(), 17.0, 17.0).unwrap();
+        assert!(d.visible_bounds.source_width_px >= 4700.0);
+        let packed = crate::domain::packing::pack(&crate::domain::packing::PackingRequest {
+            sheet: crate::domain::packing::SheetConfig {
+                width_cm: 19.0,
+                height_cm: 19.0,
+                gap_cm: None,
+                margin_cm: Some(1.0),
+            },
+            designs: vec![d.clone()],
+        })
+        .unwrap();
+        let p = &packed.sheets[0].placements[0];
+        assert!((p.width_cm - p.height_cm).abs() * 300.0 / 2.54 <= 1.0);
+        let paths = export(&f, &packed.sheets, &[d]).unwrap();
+        let output = image::open(&paths[0]).unwrap().into_rgba8();
+        // Independent scan of the actual exported PNG, not imported metadata.
+        let (mut left, mut top, mut right, mut bottom) = (output.width(), output.height(), 0, 0);
+        for (x, y, pixel) in output.enumerate_pixels() {
+            if pixel[3] >= 3 {
+                left = left.min(x);
+                top = top.min(y);
+                right = right.max(x + 1);
+                bottom = bottom.max(y + 1);
+            }
+        }
+        assert!(left.abs_diff(cm_px(p.x_cm)) <= 1, "left: {left}");
+        assert!(top.abs_diff(cm_px(p.y_cm)) <= 1, "top: {top}");
+        assert!(
+            right.abs_diff(cm_px(p.x_cm) + cm_px(p.width_cm)) <= 1,
+            "right: {right}"
+        );
+        assert!(
+            bottom.abs_diff(cm_px(p.y_cm) + cm_px(p.height_cm)) <= 1,
+            "bottom: {bottom}"
+        );
+        assert!((right - left).abs_diff(cm_px(17.0)) <= 1);
+        assert!((bottom - top).abs_diff(cm_px(17.0)) <= 1);
+    }
+
+    #[test]
     fn fractional_svg_fit_exports_without_requested_box_padding_and_validates_gap() {
         let f = Fixture::new();
         let source = f.0.join("narrow.svg");
@@ -518,7 +574,9 @@ mod tests {
         .unwrap();
         assert_eq!(packed.sheets.len(), 1);
         let p = &packed.sheets[0].placements[0];
-        assert_eq!((p.width_cm, p.height_cm), (9.0, 1.4369));
+        assert_eq!((p.width_cm, p.height_cm), (9.0, 1.4381));
+        // Metadata raster quantization is below one output pixel.
+        assert!((p.height_cm - 9.0 * 91.0 / 570.0).abs() * 300.0 / 2.54 < 1.0);
         let paths = export(&f, &packed.sheets, &[d.clone()]).unwrap();
         let output = image::open(&paths[0]).unwrap().into_rgba8();
         assert_eq!(output.dimensions(), (cm_px(9.0), cm_px(4.0)));
@@ -587,7 +645,7 @@ mod tests {
         .unwrap();
         assert!(packed.unplaced_items.is_empty());
         let p = &packed.sheets[0].placements[0];
-        assert_eq!((p.width_cm, p.height_cm), (3.0, 1.8462));
+        assert_eq!((p.width_cm, p.height_cm), (3.0, 1.8));
         let paths = export(&f, &packed.sheets, &[d]).unwrap();
         let output = image::open(&paths[0]).unwrap().into_rgba8();
         assert_eq!(*output.get_pixel(20, 20), Rgba([0, 0, 255, 255]));
